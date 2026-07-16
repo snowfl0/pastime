@@ -95,8 +95,13 @@
     }
   }
 
+  // 수정된 부분: 위치 정보를 가져올 때 5초(5000ms) 안에 응답이 없으면 기본 위치로 바로 넘어가게 합니다.
   if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition((p) => refresh(p.coords.latitude, p.coords.longitude), () => refresh(DEFAULT_LAT, DEFAULT_LON));
+    navigator.geolocation.getCurrentPosition(
+      (p) => refresh(p.coords.latitude, p.coords.longitude), 
+      () => refresh(DEFAULT_LAT, DEFAULT_LON),
+      { timeout: 5000 } 
+    );
   } else {
     refresh(DEFAULT_LAT, DEFAULT_LON);
   }
