@@ -29,85 +29,29 @@
     align-items: center;
     padding: max(56px, env(safe-area-inset-top) + 24px) 28px max(28px, env(safe-area-inset-bottom) + 16px);
   }
-  .hero-label {
-    font-size: 0.75rem;
-    letter-spacing: 0.3em;
-    color: #c2c2c2;
-    text-transform: uppercase;
-    margin-bottom: 6px;
-  }
-  .hero-temp {
-    font-size: clamp(4rem, 18vw, 6.5rem);
-    font-weight: 600;
-    color: #5BC8EA;
-    line-height: 1.1;
-    letter-spacing: -0.01em;
-  }
-  .city-list {
-    width: 100%;
-    max-width: 420px;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-evenly;
-    margin-top: 16px;
-  }
-  .city-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 16px;
-    padding: 10px 4px;
-  }
-  .city-main {
-    font-weight: 700;
-    font-size: 1.35rem;
-    white-space: nowrap;
-  }
+  .hero-label { font-size: 0.75rem; letter-spacing: 0.3em; color: #c2c2c2; text-transform: uppercase; margin-bottom: 6px; }
+  .hero-temp { font-size: clamp(4rem, 18vw, 6.5rem); font-weight: 600; color: #5BC8EA; line-height: 1.1; letter-spacing: -0.01em; }
+  .city-list { width: 100%; max-width: 420px; flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; margin-top: 16px; }
+  .city-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 4px; }
+  .city-main { font-weight: 700; font-size: 1.35rem; white-space: nowrap; }
   .city-main .t { font-weight: 400; }
-  .city-desc {
-    font-style: italic;
-    color: #9a9a9a;
-    font-size: 1rem;
-    text-align: right;
-  }
-  .summary {
-    font-style: italic;
-    color: #9a9a9a;
-    font-size: 1.05rem;
-    line-height: 1.7;
-    text-align: center;
-    max-width: 380px;
-    margin-top: 28px;
-    word-break: keep-all;
-  }
-  .updated {
-    font-size: 0.7rem;
-    color: #d8d8d8;
-    padding-top: 20px;
-  }
-  @media (max-width: 380px) {
-    .city-row { flex-direction: column; align-items: flex-start; gap: 2px; }
-    .city-desc { text-align: left; }
-  }
+  .city-desc { font-style: italic; color: #9a9a9a; font-size: 1rem; text-align: right; }
+  .summary { font-style: italic; color: #9a9a9a; font-size: 1.05rem; line-height: 1.7; text-align: center; max-width: 380px; margin-top: 28px; word-break: keep-all; }
+  .updated { font-size: 0.7rem; color: #d8d8d8; padding-top: 20px; }
+  @media (max-width: 380px) { .city-row { flex-direction: column; align-items: flex-start; gap: 2px; } .city-desc { text-align: left; } }
 </style>
 </head>
 <body>
   <div class="hero-label">실시간 기온</div>
   <div class="hero-temp" id="heroTemp">--°C</div>
-
   <div class="city-list" id="cityList"></div>
-
   <div class="summary" id="summary">불러오는 중...</div>
   <div class="updated" id="updated"></div>
 
 <script>
-  // 위치 권한이 없을 때 쓸 기본 좌표
   const DEFAULT_LAT = 36.36;
   const DEFAULT_LON = 126.59;
-  const REFRESH_MS = 10 * 60 * 1000; // 10분마다 갱신
-
-  // 목록에 보여줄 도시들
+  const REFRESH_MS = 10 * 60 * 1000;
   const CITIES = [
     { name: '서울', lat: 37.5665, lon: 126.9780 },
     { name: '대전', lat: 36.3504, lon: 127.3845 },
@@ -129,256 +73,32 @@
     return '날씨 확인 중';
   }
   
-  const isRainy = (c) => [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(c);
-  const isSnowy = (c) => [71, 73, 75, 77, 85, 86].includes(c);
-
-  function buildSummary(codes, temps) {
-    if (codes.some(isSnowy)) return '오늘 하루는 눈이 올 것으로 예상됩니다. 도로가 미끄러울 수 있으니 주의하세요.';
-    if (codes.some(isRainy)) return '오늘 하루는 비가 올 것으로 예상됩니다. 가급적 우산을 챙겨주세요.';
-    if (Math.max(...temps) >= 33) return '오늘은 무더위가 예상됩니다. 수분을 충분히 섭취하세요.';
-    return '오늘 하루도 맑고 쾌적하게 보내세요.';
-  }
-
-  async function fetchAll(heroLat, heroLon) {
-    const lats = [heroLat, ...CITIES.map(c => c.lat)].join(',');
-    const lons = [heroLon, ...CITIES.map(c => c.lon)].join(',');
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,weather_code`;
-    
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`API 요청 실패 (상태 코드: ${res.status})`);
-    }
-    return res.json();
-  }
-
-  function render(data) {
-    if (!Array.isArray(data) || data.length === 0) {
-      throw new Error('API 응답 형식이 올바르지 않습니다.');
-    }
-
-    const hero = data[0].current;
-    document.getElementById('heroTemp').textContent = `${Math.round(hero.temperature_2m)}°C`;
-
-    const listEl = document.getElementById('cityList');
-    listEl.innerHTML = '';
-    const codes = [], temps = [];
-
-    CITIES.forEach((city, i) => {
-      if (!data[i + 1] || !data[i + 1].current) return;
-      
-      const cur = data[i + 1].current;
-      codes.push(cur.weather_code);
-      temps.push(cur.temperature_2m);
-
-      const row = document.createElement('div');
-      row.className = 'city-row';
-      row.innerHTML = `
-        <span class="city-main">${city.name}: <span class="t">${Math.round(cur.temperature_2m)}°C</span></span>
-        <span class="city-desc">${weatherDescription(cur.weather_code)}.</span>
-      `;
-      listEl.appendChild(row);
-    });
-
-    document.getElementById('summary').textContent = buildSummary(codes, temps);
-    document.getElementById('updated').textContent = '마지막 업데이트 ' + new Date().toLocaleTimeString('ko-KR');
-  }
-
   async function refresh(lat, lon) {
     try {
-      const summaryEl = document.getElementById('summary');
-      summaryEl.textContent = '불러오는 중...';
-      summaryEl.style.color = '#9a9a9a'; 
-      
-      const data = await fetchAll(lat, lon);
-      render(data);
-    } catch (e) {
-      const summaryEl = document.getElementById('summary');
-      summaryEl.textContent = `에러 발생: ${e.message}`;
-      summaryEl.style.color = '#ff4d4f'; 
-    }
-  }
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${[lat, ...CITIES.map(c=>c.lat)].join(',')}&longitude=${[lon, ...CITIES.map(c=>c.lon)].join(',')}&current=temperature_2m,weather_code`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
+      const data = await res.json();
 
-  function start(lat, lon) {
-    refresh(lat, lon);
-    setInterval(() => refresh(lat, lon), REFRESH_MS); 
+      document.getElementById('heroTemp').textContent = `${Math.round(data[0].current.temperature_2m)}°C`;
+      const listEl = document.getElementById('cityList');
+      listEl.innerHTML = '';
+      CITIES.forEach((city, i) => {
+        const cur = data[i + 1].current;
+        listEl.innerHTML += `<div class="city-row"><span class="city-main">${city.name}: <span class="t">${Math.round(cur.temperature_2m)}°C</span></span><span class="city-desc">${weatherDescription(cur.weather_code)}.</span></div>`;
+      });
+      document.getElementById('summary').textContent = '데이터를 성공적으로 불러왔습니다.';
+      document.getElementById('updated').textContent = '업데이트: ' + new Date().toLocaleTimeString('ko-KR');
+    } catch (e) {
+      document.getElementById('summary').textContent = `에러 발생: ${e.message}`;
+      document.getElementById('summary').style.color = '#ff4d4f';
+    }
   }
 
   if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => start(pos.coords.latitude, pos.coords.longitude),
-      () => start(DEFAULT_LAT, DEFAULT_LON),
-      { timeout: 8000 }
-    );
+    navigator.geolocation.getCurrentPosition((p) => refresh(p.coords.latitude, p.coords.longitude), () => refresh(DEFAULT_LAT, DEFAULT_LON));
   } else {
-    start(DEFAULT_LAT, DEFAULT_LON);
-  }
-
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => {
-      });
-    });
-  }
-</script>
-</body>
-</html>
-    flex-direction: column;
-    justify-content: space-evenly;
-    margin-top: 16px;
-  }
-  .city-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 16px;
-    padding: 10px 4px;
-  }
-  .city-main {
-    font-weight: 700;
-    font-size: 1.35rem;
-    white-space: nowrap;
-  }
-  .city-main .t { font-weight: 400; }
-  .city-desc {
-    font-style: italic;
-    color: #9a9a9a;
-    font-size: 1rem;
-    text-align: right;
-  }
-  .summary {
-    font-style: italic;
-    color: #9a9a9a;
-    font-size: 1.05rem;
-    line-height: 1.7;
-    text-align: center;
-    max-width: 380px;
-    margin-top: 28px;
-  }
-  .updated {
-    font-size: 0.7rem;
-    color: #d8d8d8;
-    padding-top: 20px;
-  }
-  @media (max-width: 380px) {
-    .city-row { flex-direction: column; align-items: flex-start; gap: 2px; }
-    .city-desc { text-align: left; }
-  }
-</style>
-</head>
-<body>
-  <div class="hero-label">실시간 기온</div>
-  <div class="hero-temp" id="heroTemp">--°C</div>
-
-  <div class="city-list" id="cityList"></div>
-
-  <div class="summary" id="summary">불러오는 중...</div>
-  <div class="updated" id="updated"></div>
-
-<script>
-  // 위치 권한이 없을 때 쓸 기본 좌표 (이전 대화에서 확인한 대략적 위치)
-  const DEFAULT_LAT = 36.36;
-  const DEFAULT_LON = 126.59;
-  const REFRESH_MS = 10 * 60 * 1000; // 10분마다 갱신
-
-  // 목록에 보여줄 도시들 — 원하는 도시로 자유롭게 바꿔도 됨
-  const CITIES = [
-    { name: '서울', lat: 37.5665, lon: 126.9780 },
-    { name: '대전', lat: 36.3504, lon: 127.3845 },
-    { name: '부산', lat: 35.1796, lon: 129.0756 },
-    { name: '대천', lat: 36.3300, lon: 126.5300 },
-  ];
-
-  // WMO 날씨 코드 -> 한국어 설명 (Open-Meteo가 이 표준 코드를 씀)
-  function weatherDescription(code) {
-    if (code === 0 || code === 1) return '맑을 것으로 예상됨';
-    if (code === 2) return '구름 조금 낄 것으로 예상됨';
-    if (code === 3) return '흐릴 것으로 예상됨';
-    if (code === 45 || code === 48) return '안개가 낄 것으로 예상됨';
-    if ([51, 53, 55, 56, 57].includes(code)) return '이슬비가 내릴 것으로 예상됨';
-    if ([61, 63, 65, 66, 67].includes(code)) return '비가 올 것으로 예상됨';
-    if ([71, 73, 75, 77].includes(code)) return '눈이 올 것으로 예상됨';
-    if ([80, 81, 82].includes(code)) return '소나기가 올 것으로 예상됨';
-    if ([85, 86].includes(code)) return '소낙눈이 올 것으로 예상됨';
-    if ([95, 96, 99].includes(code)) return '천둥번개를 동반한 비가 올 것으로 예상됨';
-    return '날씨 확인 중';
-  }
-  const isRainy = (c) => [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(c);
-  const isSnowy = (c) => [71, 73, 75, 77, 85, 86].includes(c);
-
-  function buildSummary(codes, temps) {
-    if (codes.some(isSnowy)) return '오늘 하루는 눈이 올 것으로 예상됩니다. 도로가 미끄러울 수 있으니 주의하세요.';
-    if (codes.some(isRainy)) return '오늘 하루는 비가 올 것으로 예상됩니다. 가급적 우산을 챙겨주세요.';
-    if (Math.max(...temps) >= 33) return '오늘은 무더위가 예상됩니다. 수분을 충분히 섭취하세요.';
-    return '오늘 하루도 맑고 쾌적하게 보내세요.';
-  }
-
-  // 핵심: 위치 하나(내 위치) + 도시 4곳을 한 번의 요청으로 함께 조회 (Open-Meteo는 좌표를 콤마로 나열하면 배열로 응답)
-  async function fetchAll(heroLat, heroLon) {
-    const lats = [heroLat, ...CITIES.map(c => c.lat)].join(',');
-    const lons = [heroLon, ...CITIES.map(c => c.lon)].join(',');
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,weather_code`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('API 요청 실패');
-    return res.json(); // [내위치, 서울, 대전, 부산, 대천] 순서의 배열
-  }
-
-  function render(data) {
-    const hero = data[0].current;
-    document.getElementById('heroTemp').textContent = `${Math.round(hero.temperature_2m)}°C`;
-
-    const listEl = document.getElementById('cityList');
-    listEl.innerHTML = '';
-    const codes = [], temps = [];
-
-    CITIES.forEach((city, i) => {
-      const cur = data[i + 1].current;
-      codes.push(cur.weather_code);
-      temps.push(cur.temperature_2m);
-
-      const row = document.createElement('div');
-      row.className = 'city-row';
-      row.innerHTML = `
-        <span class="city-main">${city.name}: <span class="t">${Math.round(cur.temperature_2m)}°C</span></span>
-        <span class="city-desc">${weatherDescription(cur.weather_code)}.</span>
-      `;
-      listEl.appendChild(row);
-    });
-
-    document.getElementById('summary').textContent = buildSummary(codes, temps);
-    document.getElementById('updated').textContent = '마지막 업데이트 ' + new Date().toLocaleTimeString('ko-KR');
-  }
-
-  async function refresh(lat, lon) {
-    try {
-      const data = await fetchAll(lat, lon);
-      render(data);
-    } catch (e) {
-      document.getElementById('summary').textContent = '기온 정보를 불러오지 못했어요.';
-    }
-  }
-
-  function start(lat, lon) {
-    refresh(lat, lon);
-    setInterval(() => refresh(lat, lon), REFRESH_MS); // 폴링으로 "실시간" 구현
-  }
-
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => start(pos.coords.latitude, pos.coords.longitude),
-      () => start(DEFAULT_LAT, DEFAULT_LON),
-      { timeout: 8000 }
-    );
-  } else {
-    start(DEFAULT_LAT, DEFAULT_LON);
-  }
-
-  // 서비스 워커 등록 (홈 화면 추가/오프라인 앱 셸 지원용)
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => {
-        // 서비스 워커 등록 실패해도 앱 자체 동작에는 영향 없음
-      });
-    });
+    refresh(DEFAULT_LAT, DEFAULT_LON);
   }
 </script>
 </body>
