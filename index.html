@@ -49,7 +49,6 @@
   <div class="updated" id="updated"></div>
 
 <script>
-  // ⚠️ 여기에 공공데이터포털에서 복사한 인증키를 넣으세요 (일단 Decoding 키를 먼저 써보세요)
   const API_KEY = '9894f1f34568757c9e84ebbc23aaf60f0588f01a9b4c61a726e33ebd0b3f000c';
 
   const DEFAULT_LAT = 36.36;
@@ -60,8 +59,7 @@
     { name: '부산', lat: 35.1796, lon: 129.0756 },
     { name: '대천', lat: 36.3300, lon: 126.5300 },
   ];
-
-  // 기상청 초단기실황 강수형태(PTY) 코드 매핑
+ 
   function weatherDescription(ptyCode) {
     const code = parseInt(ptyCode);
     if (code === 0) return '강수 없음';
@@ -74,7 +72,6 @@
     return '날씨 확인 중';
   }
 
-  // 기상청 필수 작업: 위경도 좌표를 격자(NX, NY)로 변환하는 함수
   function convertGrid(lat, lon) {
     const RE = 6371.00877; const GRID = 5.0; const SLAT1 = 30.0; const SLAT2 = 60.0;
     const OLON = 126.0; const OLAT = 38.0; const XO = 43; const YO = 136;
@@ -96,12 +93,10 @@
     };
   }
 
-  // 기상청 필수 작업: 매시 40분 주기에 맞게 base_date와 base_time을 계산하는 함수
   function getKmaBaseTime() {
     const now = new Date();
     let checkTime = new Date(now.getTime());
     
-    // 현재 분이 40분 전이라면 전 시간 데이터를 조회해야 함
     if (checkTime.getMinutes() < 40) {
       checkTime.setHours(checkTime.getHours() - 1);
     }
@@ -116,11 +111,8 @@
       time: `${hh}00`
     };
   }
-
-  // 개별 위치의 기상청 데이터를 비동기로 가져오는 함수
   async function fetchKmaWeather(lat, lon, baseDate, baseTime) {
     const grid = convertGrid(lat, lon);
-    // 보안 유지를 위해 HTTPS 주소 사용 필수
     const url = `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst?serviceKey=${API_KEY}&pageNo=1&numOfRows=10&dataType=JSON&base_date=${baseDate}&base_time=${baseTime}&nx=${grid.x}&ny=${grid.y}`;
     
     const res = await fetch(url);
@@ -144,17 +136,13 @@
   async function refresh(lat, lon) {
     try {
       const { date: baseDate, time: baseTime } = getKmaBaseTime();
-      
-      // 기상청 API 한계를 극복하기 위해 모든 지역의 날씨를 동시에 병렬로 요청 (Promise.all)
       const requestTargets = [{ lat, lon }, ...CITIES];
       const results = await Promise.all(
         requestTargets.map(target => fetchKmaWeather(target.lat, target.lon, baseDate, baseTime))
       );
 
-      // 1. 메인 내 위치 기온 업데이트
       document.getElementById('heroTemp').textContent = `${results[0].temp}°C`;
       
-      // 2. 하단 주요 도시 리스트 업데이트
       const listEl = document.getElementById('cityList');
       listEl.innerHTML = '';
       CITIES.forEach((city, i) => {
@@ -176,7 +164,6 @@
     }
   }
 
-  // 위치 정보 수집 흐름
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
       (p) => refresh(p.coords.latitude, p.coords.longitude), 
