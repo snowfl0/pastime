@@ -37,7 +37,7 @@
   .city-main .t { font-weight: 400; }
   .city-desc { font-style: italic; color: #9a9a9a; font-size: 1rem; text-align: right; }
   .summary { font-style: italic; color: #9a9a9a; font-size: 1.05rem; line-height: 1.7; text-align: center; max-width: 380px; margin-top: 28px; word-break: keep-all; }
-  .updated { font-size: 0.7rem; color: #d8d8d8; padding-top: 20px; }
+  .updated { font-size: 0.7rem; color: #d8d8d8; padding-top: 20px; text-align: center; line-height: 1.5; }
   @media (max-width: 380px) { .city-row { flex-direction: column; align-items: flex-start; gap: 2px; } .city-desc { text-align: left; } }
 </style>
 </head>
@@ -49,9 +49,11 @@
   <div class="updated" id="updated"></div>
 
 <script>
+  // ⚠️ 여기에 공공데이터포털에서 복사한 인증키를 넣으세요 (일단 Decoding 키를 먼저 써보세요)
+  const API_KEY = '이곳에_복사한_인증키를_넣으세요';
+
   const DEFAULT_LAT = 36.36;
   const DEFAULT_LON = 126.59;
-  const REFRESH_MS = 10 * 60 * 1000;
   const CITIES = [
     { name: '서울', lat: 37.5665, lon: 126.9780 },
     { name: '대전', lat: 36.3504, lon: 127.3845 },
@@ -59,43 +61,122 @@
     { name: '대천', lat: 36.3300, lon: 126.5300 },
   ];
 
-  function weatherDescription(code) {
-    if (code === 0 || code === 1) return '맑을 것으로 예상됨';
-    if (code === 2) return '구름 조금 낄 것으로 예상됨';
-    if (code === 3) return '흐릴 것으로 예상됨';
-    if (code === 45 || code === 48) return '안개가 낄 것으로 예상됨';
-    if ([51, 53, 55, 56, 57].includes(code)) return '이슬비가 내릴 것으로 예상됨';
-    if ([61, 63, 65, 66, 67].includes(code)) return '비가 올 것으로 예상됨';
-    if ([71, 73, 75, 77].includes(code)) return '눈이 올 것으로 예상됨';
-    if ([80, 81, 82].includes(code)) return '소나기가 올 것으로 예상됨';
-    if ([85, 86].includes(code)) return '소낙눈이 올 것으로 예상됨';
-    if ([95, 96, 99].includes(code)) return '천둥번개를 동반한 비가 올 것으로 예상됨';
+  // 기상청 초단기실황 강수형태(PTY) 코드 매핑
+  function weatherDescription(ptyCode) {
+    const code = parseInt(ptyCode);
+    if (code === 0) return '강수 없음';
+    if (code === 1) return '비가 내리는 중';
+    if (code === 2) return '비 또는 눈이 섞여 내리는 중';
+    if (code === 3) return '눈이 내리는 중';
+    if (code === 5) return '빗방울이 떨어지는 중';
+    if (code === 6) return '빗방울이나 눈발이 날리는 중';
+    if (code === 7) return '눈발이 날리는 중';
     return '날씨 확인 중';
+  }
+
+  // 기상청 필수 작업: 위경도 좌표를 격자(NX, NY)로 변환하는 함수
+  function convertGrid(lat, lon) {
+    const RE = 6371.00877; const GRID = 5.0; const SLAT1 = 30.0; const SLAT2 = 60.0;
+    const OLON = 126.0; const OLAT = 38.0; const XO = 43; const YO = 136;
+    const DEGRAD = Math.PI / 180.0;
+    const re = RE / GRID; const slat1 = SLAT1 * DEGRAD; const slat2 = SLAT2 * DEGRAD;
+    const olon = OLON * DEGRAD; const olat = OLAT * DEGRAD;
+    let sn = Math.tan(Math.PI * 0.25 + slat2 * 0.5) / Math.tan(Math.PI * 0.25 + slat1 * 0.5);
+    sn = Math.log(Math.cos(slat1) / Math.cos(slat2)) / Math.log(sn);
+    let sf = Math.tan(Math.PI * 0.25 + slat1 * 0.5); sf = (Math.pow(sf, sn) * Math.cos(slat1)) / sn;
+    let ro = Math.tan(Math.PI * 0.25 + olat * 0.5); ro = (re * sf) / Math.pow(ro, sn);
+    let ra = Math.tan(Math.PI * 0.25 + lat * DEGRAD); ra = (re * sf) / Math.pow(ra, sn);
+    let theta = lon * DEGRAD - olon;
+    if (theta > Math.PI) theta -= 2.0 * Math.PI;
+    if (theta < -Math.PI) theta += 2.0 * Math.PI;
+    theta *= sn;
+    return {
+      x: Math.floor(ra * Math.sin(theta) + XO + 0.5),
+      y: Math.floor(ro - ra * Math.cos(theta) + YO + 0.5)
+    };
+  }
+
+  // 기상청 필수 작업: 매시 40분 주기에 맞게 base_date와 base_time을 계산하는 함수
+  function getKmaBaseTime() {
+    const now = new Date();
+    let checkTime = new Date(now.getTime());
+    
+    // 현재 분이 40분 전이라면 전 시간 데이터를 조회해야 함
+    if (checkTime.getMinutes() < 40) {
+      checkTime.setHours(checkTime.getHours() - 1);
+    }
+    
+    const yyyy = checkTime.getFullYear();
+    const mm = String(checkTime.getMonth() + 1).padStart(2, '0');
+    const dd = String(checkTime.getDate()).padStart(2, '0');
+    const hh = String(checkTime.getHours()).padStart(2, '0');
+    
+    return {
+      date: `${yyyy}${mm}${dd}`,
+      time: `${hh}00`
+    };
+  }
+
+  // 개별 위치의 기상청 데이터를 비동기로 가져오는 함수
+  async function fetchKmaWeather(lat, lon, baseDate, baseTime) {
+    const grid = convertGrid(lat, lon);
+    // 보안 유지를 위해 HTTPS 주소 사용 필수
+    const url = `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst?serviceKey=${API_KEY}&pageNo=1&numOfRows=10&dataType=JSON&base_date=${baseDate}&base_time=${baseTime}&nx=${grid.x}&ny=${grid.y}`;
+    
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`서ver 응답 실패 (${res.status})`);
+    
+    const data = await res.json();
+    if (!data.response || data.response.header.resultCode !== '00') {
+      throw new Error(data.response?.header?.resultMsg || 'API 키 혹은 서버 오류');
+    }
+    
+    const items = data.response.body.items.item;
+    const t1h = items.find(item => item.category === 'T1H')?.obsrValue;
+    const pty = items.find(item => item.category === 'PTY')?.obsrValue;
+    
+    return {
+      temp: Math.round(parseFloat(t1h)),
+      pty: parseInt(pty)
+    };
   }
   
   async function refresh(lat, lon) {
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${[lat, ...CITIES.map(c=>c.lat)].join(',')}&longitude=${[lon, ...CITIES.map(c=>c.lon)].join(',')}&current=temperature_2m,weather_code`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
-      const data = await res.json();
+      const { date: baseDate, time: baseTime } = getKmaBaseTime();
+      
+      // 기상청 API 한계를 극복하기 위해 모든 지역의 날씨를 동시에 병렬로 요청 (Promise.all)
+      const requestTargets = [{ lat, lon }, ...CITIES];
+      const results = await Promise.all(
+        requestTargets.map(target => fetchKmaWeather(target.lat, target.lon, baseDate, baseTime))
+      );
 
-      document.getElementById('heroTemp').textContent = `${Math.round(data[0].current.temperature_2m)}°C`;
+      // 1. 메인 내 위치 기온 업데이트
+      document.getElementById('heroTemp').textContent = `${results[0].temp}°C`;
+      
+      // 2. 하단 주요 도시 리스트 업데이트
       const listEl = document.getElementById('cityList');
       listEl.innerHTML = '';
       CITIES.forEach((city, i) => {
-        const cur = data[i + 1].current;
-        listEl.innerHTML += `<div class="city-row"><span class="city-main">${city.name}: <span class="t">${Math.round(cur.temperature_2m)}°C</span></span><span class="city-desc">${weatherDescription(cur.weather_code)}.</span></div>`;
+        const cityData = results[i + 1];
+        listEl.innerHTML += `
+          <div class="city-row">
+            <span class="city-main">${city.name}: <span class="t">${cityData.temp}°C</span></span>
+            <span class="city-desc">${weatherDescription(cityData.pty)}.</span>
+          </div>`;
       });
-      document.getElementById('summary').textContent = '데이터를 성공적으로 불러왔습니다.';
-      document.getElementById('updated').textContent = '업데이트: ' + new Date().toLocaleTimeString('ko-KR');
+      
+      document.getElementById('summary').textContent = '대한민국 기상청 실시간 데이터를 성공적으로 불러왔습니다.';
+      document.getElementById('summary').style.color = '#9a9a9a';
+      document.getElementById('updated').innerHTML = '업데이트: ' + new Date().toLocaleTimeString('ko-KR') + '<br><span style="font-size:0.6rem; color:#b0b0b0;">데이터 출처: 기상청</span>';
+      
     } catch (e) {
-      document.getElementById('summary').textContent = `에러 발생: ${e.message}`;
+      document.getElementById('summary').textContent = `오류: ${e.message}\n(인증키가 아직 활성화되지 않았거나 잘못되었을 수 있습니다.)`;
       document.getElementById('summary').style.color = '#ff4d4f';
     }
   }
 
-  // 수정된 부분: 위치 정보를 가져올 때 5초(5000ms) 안에 응답이 없으면 기본 위치로 바로 넘어가게 합니다.
+  // 위치 정보 수집 흐름
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
       (p) => refresh(p.coords.latitude, p.coords.longitude), 
