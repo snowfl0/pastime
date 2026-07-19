@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.snowfl0.twa",
+        "sha256_cert_fingerprints": ["AC:E8:1C:2A:1E:1C:94:D6:07:DF:DE:A8:7E:7A:10:B1:48:24:E8:C8:11:22:42:31:48:02:CC:9C:47:BF:32:B5"]
+      }
+    }]
